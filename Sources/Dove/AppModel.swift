@@ -18,7 +18,6 @@ final class AppModel: ObservableObject {
     @Published var errorText = ""
 
     private let engine: ABAudioEngine
-    private var timer: Timer?
 
     init() {
         do {
@@ -26,16 +25,6 @@ final class AppModel: ObservableObject {
         } catch {
             fatalError(error.localizedDescription)
         }
-
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshMeters()
-            }
-        }
-    }
-
-    deinit {
-        timer?.invalidate()
     }
 
     func load(_ slot: AudioSlot) {

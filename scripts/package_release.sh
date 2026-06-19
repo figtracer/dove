@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-swift build -c release --arch arm64
+swift build -c release --product Dove --arch arm64
 
 APP="$ROOT/dist/Dove.app"
 CONTENTS="$APP/Contents"

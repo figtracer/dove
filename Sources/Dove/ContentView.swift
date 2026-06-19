@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
     @State private var keyMonitor: Any?
+    private let refreshTimer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -82,6 +83,9 @@ struct ContentView: View {
         .padding(24)
         .onAppear(perform: installKeyboardMonitor)
         .onDisappear(perform: removeKeyboardMonitor)
+        .onReceive(refreshTimer) { _ in
+            model.refreshMeters()
+        }
     }
 
     private func gainRow(title: String, value: Binding<Double>, action: @escaping () -> Void) -> some View {
