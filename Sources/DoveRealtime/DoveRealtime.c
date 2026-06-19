@@ -5,6 +5,9 @@
 
 struct DoveAudioState {
     atomic_int selected;
+    atomic_int audibleSelected;
+    atomic_int pendingSelected;
+    atomic_int switchMode;
     atomic_bool playing;
     atomic_ullong frame;
     _Atomic(float) gainA;
@@ -18,6 +21,9 @@ DoveAudioState *DoveAudioStateCreate(void) {
     }
 
     atomic_init(&state->selected, 0);
+    atomic_init(&state->audibleSelected, 0);
+    atomic_init(&state->pendingSelected, -1);
+    atomic_init(&state->switchMode, 0);
     atomic_init(&state->playing, false);
     atomic_init(&state->frame, 0);
     atomic_init(&state->gainA, 1.0f);
@@ -32,10 +38,29 @@ void DoveAudioStateDestroy(DoveAudioState *state) {
 
 void DoveAudioStateSetSelected(DoveAudioState *state, int32_t selected) {
     atomic_store_explicit(&state->selected, selected, memory_order_release);
+    atomic_store_explicit(&state->audibleSelected, selected, memory_order_release);
+    atomic_store_explicit(&state->pendingSelected, -1, memory_order_release);
 }
 
 int32_t DoveAudioStateGetSelected(const DoveAudioState *state) {
     return atomic_load_explicit(&state->selected, memory_order_acquire);
+}
+
+void DoveAudioStateSetAudibleSelected(DoveAudioState *state, int32_t selected) {
+    atomic_store_explicit(&state->audibleSelected, selected, memory_order_release);
+}
+
+int32_t DoveAudioStateGetAudibleSelected(const DoveAudioState *state) {
+    return atomic_load_explicit(&state->audibleSelected, memory_order_acquire);
+}
+
+void DoveAudioStateRequestSelected(DoveAudioState *state, int32_t selected) {
+    atomic_store_explicit(&state->selected, selected, memory_order_release);
+    atomic_store_explicit(&state->pendingSelected, selected, memory_order_release);
+}
+
+int32_t DoveAudioStateConsumePendingSelected(DoveAudioState *state) {
+    return atomic_exchange_explicit(&state->pendingSelected, -1, memory_order_acq_rel);
 }
 
 void DoveAudioStateSetPlaying(DoveAudioState *state, bool playing) {
@@ -71,4 +96,12 @@ float DoveAudioStateGetGain(const DoveAudioState *state, int32_t slot) {
         return atomic_load_explicit(&state->gainA, memory_order_acquire);
     }
     return atomic_load_explicit(&state->gainB, memory_order_acquire);
+}
+
+void DoveAudioStateSetSwitchMode(DoveAudioState *state, int32_t mode) {
+    atomic_store_explicit(&state->switchMode, mode, memory_order_release);
+}
+
+int32_t DoveAudioStateGetSwitchMode(const DoveAudioState *state) {
+    return atomic_load_explicit(&state->switchMode, memory_order_acquire);
 }

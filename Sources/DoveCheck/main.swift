@@ -8,6 +8,7 @@ enum DoveCheck {
         try rejectsMismatchedFormats()
         unityGainCopiesBytesExactly()
         gainClipsSignedIntegerSamples()
+        clicklessCrossfadeSmoothsWorstCaseStep()
         print("dove checks ok")
     }
 
@@ -91,6 +92,46 @@ enum DoveCheck {
         precondition(output == [0xff, 0x7f], "gain clipping failed")
     }
 
+    private static func clicklessCrossfadeSmoothsWorstCaseStep() {
+        let format = WavFormat(
+            sampleRate: 44_100,
+            channelCount: 1,
+            bitsPerChannel: 16,
+            bytesPerFrame: 2,
+            sampleFormat: .signedInteger
+        )
+        let positive: [UInt8] = [0xff, 0x7f]
+        let negative: [UInt8] = [0x00, 0x80]
+        var previous = Int16.max
+        var maxStep = 0
+
+        for frame in 0..<128 {
+            var output = [UInt8](repeating: 0, count: 2)
+            positive.withUnsafeBytes { positiveBytes in
+                negative.withUnsafeBytes { negativeBytes in
+                    output.withUnsafeMutableBytes { outputBytes in
+                        PCMFrameRenderer.renderCrossfadeFrame(
+                            format: format,
+                            from: positiveBytes.baseAddress!,
+                            to: negativeBytes.baseAddress!,
+                            destination: outputBytes.baseAddress!,
+                            fromGain: 1,
+                            toGain: 1,
+                            mix: Float(frame + 1) / 128.0
+                        )
+                    }
+                }
+            }
+
+            let current = readInt16LE(output)
+            maxStep = max(maxStep, abs(Int(current) - Int(previous)))
+            previous = current
+        }
+
+        precondition(previous == Int16.min, "clickless crossfade did not reach target")
+        precondition(maxStep < 2_000, "clickless crossfade step too large: \(maxStep)")
+    }
+
     private static func expect(_ condition: Bool, _ message: String) throws {
         if !condition {
             throw CheckError.failed(message)
@@ -119,6 +160,10 @@ enum DoveCheck {
         data.append(contentsOf: samples)
         return data
     }
+}
+
+private func readInt16LE(_ bytes: [UInt8]) -> Int16 {
+    Int16(bitPattern: UInt16(bytes[0]) | (UInt16(bytes[1]) << 8))
 }
 
 private enum CheckError: Error, CustomStringConvertible {

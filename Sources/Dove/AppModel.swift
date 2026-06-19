@@ -9,6 +9,7 @@ final class AppModel: ObservableObject {
     @Published var fileNameB = "no file"
     @Published var gainA: Double = 0
     @Published var gainB: Double = 0
+    @Published var clicklessSwitching = false
     @Published var selected = "A"
     @Published var timeText = "00:00.000"
     @Published var durationText = "00:00.000"
@@ -87,6 +88,10 @@ final class AppModel: ObservableObject {
     func switchAB() {
         engine.switchAB()
         selected = engine.selectedSlot.label
+    }
+
+    func updateSwitchMode() {
+        engine.setSwitchMode(clicklessSwitching ? .clickless : .strict)
     }
 
     func updateGainA() {

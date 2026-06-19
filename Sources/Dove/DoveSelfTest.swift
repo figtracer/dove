@@ -20,6 +20,7 @@ enum DoveSelfTest {
             try engine.validatePair()
             engine.setGainDB(0, for: .a)
             engine.setGainDB(0, for: .b)
+            engine.setSwitchMode(.clickless)
             engine.switchAB()
 
             print("dove self-test ok")

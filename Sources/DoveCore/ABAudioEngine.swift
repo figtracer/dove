@@ -11,6 +11,11 @@ public enum AudioSlot: Int32, Equatable {
     }
 }
 
+public enum ABSwitchMode: Int32, Equatable {
+    case strict = 0
+    case clickless = 1
+}
+
 public enum ABAudioEngineError: Error, LocalizedError, Equatable {
     case missingFiles
     case incompatibleFormats(String, String)
@@ -45,6 +50,10 @@ public final class ABAudioEngine {
     private let state: OpaquePointer
     private var audioUnit: AudioUnit?
     private var configuredFormat: WavFormat?
+    private var transitionFromSlot: Int32 = -1
+    private var transitionToSlot: Int32 = -1
+    private var transitionFrame: UInt32 = 0
+    private let clicklessSwitchFrames: UInt32 = 128
 
     public init() throws {
         guard let state = DoveAudioStateCreate() else {
@@ -60,6 +69,10 @@ public final class ABAudioEngine {
 
     public var selectedSlot: AudioSlot {
         AudioSlot(rawValue: DoveAudioStateGetSelected(state)) ?? .a
+    }
+
+    public var switchMode: ABSwitchMode {
+        ABSwitchMode(rawValue: DoveAudioStateGetSwitchMode(state)) ?? .strict
     }
 
     public var isPlaying: Bool {
@@ -130,15 +143,27 @@ public final class ABAudioEngine {
         DoveAudioStateSetPlaying(state, false)
         DoveAudioStateSetFrame(state, 0)
         teardownAudioUnit()
+        resetTransition()
     }
 
     public func switchAB() {
         let next: AudioSlot = selectedSlot == .a ? .b : .a
-        DoveAudioStateSetSelected(state, next.rawValue)
+        if isPlaying && switchMode == .clickless {
+            DoveAudioStateRequestSelected(state, next.rawValue)
+        } else {
+            DoveAudioStateSetSelected(state, next.rawValue)
+        }
     }
 
     public func setSelectedSlot(_ slot: AudioSlot) {
         DoveAudioStateSetSelected(state, slot.rawValue)
+    }
+
+    public func setSwitchMode(_ mode: ABSwitchMode) {
+        DoveAudioStateSetSwitchMode(state, mode.rawValue)
+        if mode == .strict {
+            DoveAudioStateSetSelected(state, selectedSlot.rawValue)
+        }
     }
 
     public func setGainDB(_ gainDB: Float, for slot: AudioSlot) {
@@ -288,21 +313,105 @@ public final class ABAudioEngine {
                         continue
                     }
 
-                    let selected = DoveAudioStateGetSelected(state)
-                    let gain = DoveAudioStateGetGain(state, selected)
-                    let sourceBase = selected == AudioSlot.b.rawValue ? bBase : aBase
-                    let sourceFrame = sourceBase.advanced(by: Int(absoluteFrame) * bytesPerFrame)
-                    PCMFrameRenderer.renderFrame(
+                    renderFrame(
+                        absoluteFrame: absoluteFrame,
                         format: format,
-                        source: sourceFrame,
-                        destination: destinationFrame,
-                        gain: gain
+                        aBase: aBase,
+                        bBase: bBase,
+                        destinationFrame: destinationFrame
                     )
                 }
             }
         }
 
         return noErr
+    }
+
+    private func renderFrame(
+        absoluteFrame: UInt64,
+        format: WavFormat,
+        aBase: UnsafeRawPointer,
+        bBase: UnsafeRawPointer,
+        destinationFrame: UnsafeMutableRawPointer
+    ) {
+        if transitionToSlot >= 0 && DoveAudioStateGetSwitchMode(state) != ABSwitchMode.clickless.rawValue {
+            resetTransition()
+        }
+
+        if transitionToSlot < 0 {
+            let pending = DoveAudioStateConsumePendingSelected(state)
+            if pending >= 0 {
+                let audible = DoveAudioStateGetAudibleSelected(state)
+                if pending != audible && DoveAudioStateGetSwitchMode(state) == ABSwitchMode.clickless.rawValue {
+                    transitionFromSlot = audible
+                    transitionToSlot = pending
+                    transitionFrame = 0
+                } else {
+                    resetTransition()
+                    DoveAudioStateSetAudibleSelected(state, pending)
+                }
+            }
+        }
+
+        if transitionToSlot >= 0 {
+            renderCrossfadeFrame(
+                absoluteFrame: absoluteFrame,
+                format: format,
+                aBase: aBase,
+                bBase: bBase,
+                destinationFrame: destinationFrame
+            )
+            return
+        }
+
+        let selected = DoveAudioStateGetAudibleSelected(state)
+        let gain = DoveAudioStateGetGain(state, selected)
+        let sourceBase = selected == AudioSlot.b.rawValue ? bBase : aBase
+        let sourceFrame = sourceBase.advanced(by: Int(absoluteFrame) * Int(format.bytesPerFrame))
+        PCMFrameRenderer.renderFrame(
+            format: format,
+            source: sourceFrame,
+            destination: destinationFrame,
+            gain: gain
+        )
+    }
+
+    private func renderCrossfadeFrame(
+        absoluteFrame: UInt64,
+        format: WavFormat,
+        aBase: UnsafeRawPointer,
+        bBase: UnsafeRawPointer,
+        destinationFrame: UnsafeMutableRawPointer
+    ) {
+        let bytesPerFrame = Int(format.bytesPerFrame)
+        let fromBase = transitionFromSlot == AudioSlot.b.rawValue ? bBase : aBase
+        let toBase = transitionToSlot == AudioSlot.b.rawValue ? bBase : aBase
+        let sourceOffset = Int(absoluteFrame) * bytesPerFrame
+        let fromFrame = fromBase.advanced(by: sourceOffset)
+        let toFrame = toBase.advanced(by: sourceOffset)
+        let mix = Float(min(transitionFrame + 1, clicklessSwitchFrames)) / Float(clicklessSwitchFrames)
+
+        PCMFrameRenderer.renderCrossfadeFrame(
+            format: format,
+            from: fromFrame,
+            to: toFrame,
+            destination: destinationFrame,
+            fromGain: DoveAudioStateGetGain(state, transitionFromSlot),
+            toGain: DoveAudioStateGetGain(state, transitionToSlot),
+            mix: mix
+        )
+
+        transitionFrame += 1
+        if transitionFrame >= clicklessSwitchFrames {
+            DoveAudioStateSetAudibleSelected(state, transitionToSlot)
+            resetTransition()
+        }
+    }
+
+    private func resetTransition() {
+        transitionFromSlot = -1
+        transitionToSlot = -1
+        transitionFrame = 0
     }
 
     private func clear(ioData: UnsafeMutablePointer<AudioBufferList>) {

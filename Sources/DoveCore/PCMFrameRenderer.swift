@@ -28,6 +28,35 @@ public enum PCMFrameRenderer {
         }
     }
 
+    public static func renderCrossfadeFrame(
+        format: WavFormat,
+        from: UnsafeRawPointer,
+        to: UnsafeRawPointer,
+        destination: UnsafeMutableRawPointer,
+        fromGain: Float,
+        toGain: Float,
+        mix: Float
+    ) {
+        let clippedMix = clip(mix, min: 0, max: 1)
+        let fromWeight = (1 - clippedMix) * fromGain
+        let toWeight = clippedMix * toGain
+
+        switch (format.sampleFormat, format.bitsPerChannel) {
+        case (.signedInteger, 16):
+            crossfadeInt16(format: format, from: from, to: to, destination: destination, fromWeight: fromWeight, toWeight: toWeight)
+        case (.signedInteger, 24):
+            crossfadeInt24(format: format, from: from, to: to, destination: destination, fromWeight: fromWeight, toWeight: toWeight)
+        case (.signedInteger, 32):
+            crossfadeInt32(format: format, from: from, to: to, destination: destination, fromWeight: fromWeight, toWeight: toWeight)
+        case (.floatingPoint, 32):
+            crossfadeFloat32(format: format, from: from, to: to, destination: destination, fromWeight: fromWeight, toWeight: toWeight)
+        case (.floatingPoint, 64):
+            crossfadeFloat64(format: format, from: from, to: to, destination: destination, fromWeight: fromWeight, toWeight: toWeight)
+        default:
+            memset(destination, 0, Int(format.bytesPerFrame))
+        }
+    }
+
     private static func renderInt16(
         format: WavFormat,
         source: UnsafeRawPointer,
@@ -92,6 +121,87 @@ public enum PCMFrameRenderer {
         for channel in 0..<Int(format.channelCount) {
             let offset = channel * 8
             let sample = readFloat64LE(source.advanced(by: offset)) * Double(gain)
+            writeFloat64LE(sample, to: destination.advanced(by: offset))
+        }
+    }
+
+    private static func crossfadeInt16(
+        format: WavFormat,
+        from: UnsafeRawPointer,
+        to: UnsafeRawPointer,
+        destination: UnsafeMutableRawPointer,
+        fromWeight: Float,
+        toWeight: Float
+    ) {
+        for channel in 0..<Int(format.channelCount) {
+            let offset = channel * 2
+            let fromValue = Float(readInt16LE(from.advanced(by: offset)))
+            let toValue = Float(readInt16LE(to.advanced(by: offset)))
+            let scaled = clip(Int32(roundf(fromValue * fromWeight + toValue * toWeight)), min: -32_768, max: 32_767)
+            writeInt16LE(Int16(scaled), to: destination.advanced(by: offset))
+        }
+    }
+
+    private static func crossfadeInt24(
+        format: WavFormat,
+        from: UnsafeRawPointer,
+        to: UnsafeRawPointer,
+        destination: UnsafeMutableRawPointer,
+        fromWeight: Float,
+        toWeight: Float
+    ) {
+        for channel in 0..<Int(format.channelCount) {
+            let offset = channel * 3
+            let fromValue = Float(readInt24LE(from.advanced(by: offset)))
+            let toValue = Float(readInt24LE(to.advanced(by: offset)))
+            let scaled = clip(Int32(roundf(fromValue * fromWeight + toValue * toWeight)), min: -8_388_608, max: 8_388_607)
+            writeInt24LE(scaled, to: destination.advanced(by: offset))
+        }
+    }
+
+    private static func crossfadeInt32(
+        format: WavFormat,
+        from: UnsafeRawPointer,
+        to: UnsafeRawPointer,
+        destination: UnsafeMutableRawPointer,
+        fromWeight: Float,
+        toWeight: Float
+    ) {
+        for channel in 0..<Int(format.channelCount) {
+            let offset = channel * 4
+            let fromValue = Double(readInt32LE(from.advanced(by: offset)))
+            let toValue = Double(readInt32LE(to.advanced(by: offset)))
+            let scaled = clip(Int64(round(fromValue * Double(fromWeight) + toValue * Double(toWeight))), min: Int64(Int32.min), max: Int64(Int32.max))
+            writeInt32LE(Int32(scaled), to: destination.advanced(by: offset))
+        }
+    }
+
+    private static func crossfadeFloat32(
+        format: WavFormat,
+        from: UnsafeRawPointer,
+        to: UnsafeRawPointer,
+        destination: UnsafeMutableRawPointer,
+        fromWeight: Float,
+        toWeight: Float
+    ) {
+        for channel in 0..<Int(format.channelCount) {
+            let offset = channel * 4
+            let sample = readFloat32LE(from.advanced(by: offset)) * fromWeight + readFloat32LE(to.advanced(by: offset)) * toWeight
+            writeFloat32LE(sample, to: destination.advanced(by: offset))
+        }
+    }
+
+    private static func crossfadeFloat64(
+        format: WavFormat,
+        from: UnsafeRawPointer,
+        to: UnsafeRawPointer,
+        destination: UnsafeMutableRawPointer,
+        fromWeight: Float,
+        toWeight: Float
+    ) {
+        for channel in 0..<Int(format.channelCount) {
+            let offset = channel * 8
+            let sample = readFloat64LE(from.advanced(by: offset)) * Double(fromWeight) + readFloat64LE(to.advanced(by: offset)) * Double(toWeight)
             writeFloat64LE(sample, to: destination.advanced(by: offset))
         }
     }

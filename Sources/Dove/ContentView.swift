@@ -29,6 +29,8 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 10) {
                 gainRow(title: "Gain A", value: $model.gainA, action: model.updateGainA)
                 gainRow(title: "Gain B", value: $model.gainB, action: model.updateGainB)
+                Toggle("Clickless switch", isOn: $model.clicklessSwitching)
+                    .onChange(of: model.clicklessSwitching) { _, _ in model.updateSwitchMode() }
             }
 
             Divider()

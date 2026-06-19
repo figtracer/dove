@@ -10,15 +10,16 @@ minimal macos wav a/b comparison tool.
 - rejects mismatched sample rate, channel count, sample format, or bit depth
 - does not run automatic loudness matching, eq, normalization, or hidden dsp
 - has manual gain trim for A and B
+- has optional clickless switching with a 128-sample crossfade
 - space toggles play/pause, tab switches A/B
 
 ## audio notes
 
 dove is intentionally strict. it does not resample files in the app. use two wav files with the same format and set your output device to the same sample rate. dove will try to move the default output device to the file sample rate when CoreAudio allows it, and stops playback if the device remains at a different rate.
 
-unity gain copies source PCM frames directly into the output render buffer. non-zero gain trim changes the samples by design.
+strict mode at unity gain copies source PCM frames directly into the output render buffer. non-zero gain trim changes the samples by design.
 
-instant hard switching between different waveforms can create a discontinuity at the switch sample. dove does not hide that with a fade or crossfade.
+strict hard switching between different waveforms can create a discontinuity at the switch sample. turn on clickless switch to smooth that transition with a tiny 128-sample crossfade. clickless mode is intentionally not bit-perfect during the crossfade window.
 
 ## requirements
 
